@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+/// @title Dual ERC20 Token Deployer
+/// @notice Deploys two different fixed-supply ERC20 tokens in one go.
+contract DualTokenDeployer {
+    /// -------------------------
+    /// Minimal ERC20 implementation
+    /// -------------------------
+    contract ERC20Fixed {
+        // ERC20 basics
+        string public name;
+        string public symbol;
+        uint8 public immutable decimals = 18;
+        uint256 public totalSupply;
+
+        mapping(address => uint256) public balanceOf;
+        mapping(address => mapping(address => uint256)) public allowance;
+
+        event Transfer(address indexed from, address indexed to, uint256 value);
+        event Approval(address indexed owner, address indexed spender, uint256 value);
+
+        constructor(
+            string memory _name,
+            string memory _symbol,
+            address _to,
+            uint256 _initialSupply // in wei (i.e., already scaled by 10**18)
+        ) {
+            name = _name;
+            symbol = _symbol;
+            totalSupply = _initialSupply;
+            balanceOf[_to] = _initialSupply;
+            emit Transfer(address(0), _to, _initialSupply);
+        }
+
+        function approve(address spender, uint256 value) external returns (bool) {
+            allowance[msg.sender][spender] = value;
+            emit Approval(msg.sender, spender, value);
+            return true;
+        }
+
+        function transfer(address to, uint256 value) external returns (bool) {
+            _transfer(msg.sender, to, value);
+            return true;
+        }
+
+        function transferFrom(address from, address to, uint256 value) external returns (bool) {
+            uint256 allowed = allowance[from][msg.sender];
+            if (allowed != type(uint256).max) {
+                require(allowed >= value, "ERC20: allowance");
+                allowance[from][msg.sender] = allowed - value;
+                emit Approval(from, msg.sender, allowance[from][msg.sender]);
+            }
+            _transfer(from, to, value);
+            return true;
+        }
+
+        function _transfer(address from, address to, uint256 value) internal {
+            require(to != address(0), "ERC20: to zero");
+            uint256 bal = balanceOf[from];
+            require(bal >= value, "ERC20: balance");
+            unchecked {
+                balanceOf[from] = bal - value;
+                balanceOf[to] += value;
+            }
+            emit Transfer(from, to, value);
+        }
+    }
+
+    /// -------------------------
+    /// Deployer
+    /// -------------------------
+    address public immutable owner;
+
+    address public immutable tokenA;
+    address public immutable tokenB;
+
+    event TokensDeployed(address indexed tokenA, address indexed tokenB);
+
+    constructor(
+        // Token A
+        string memory nameA,
+        string memory symbolA,
+        uint256 supplyA, // human units, e.g. 1_000_000 for 1M tokens (18 decimals will be applied)
+        // Token B
+        string memory nameB,
+        string memory symbolB,
+        uint256 supplyB  // human units
+    ) {
+        owner = msg.sender;
+
+        // Scale to 18 decimals
+        uint256 scaledA = supplyA * 1e18;
+        uint256 scaledB = supplyB * 1e18;
+
+        ERC20Fixed _a = new ERC20Fixed(nameA, symbolA, msg.sender, scaledA);
+        ERC20Fixed _b = new ERC20Fixed(nameB, symbolB, msg.sender, scaledB);
+
+        tokenA = address(_a);
+        tokenB = address(_b);
+
+        emit TokensDeployed(tokenA, tokenB);
+    }
+}
